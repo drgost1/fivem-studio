@@ -245,6 +245,10 @@ function withTargetDpiAwareness<T>(hwnd: bigint, fn: () => T): T {
 interface AttachedWindow {
   hwnd: bigint;
   pid: number;
+  /** Image name of the docked process, reported by status(). */
+  processName: string;
+  /** Window title at attach (or re-acquire) time, reported by status(). */
+  title: string;
   originalStyle: number;
   /** Previous owner (GWL_HWNDPARENT), restored on detach. Usually 0. */
   originalOwner: bigint;
@@ -386,6 +390,8 @@ export async function attach(candidateId: string, win: BrowserWindow): Promise<{
     attached = {
       hwnd,
       pid: current.candidate.pid,
+      processName: current.candidate.processName,
+      title: getWindowTitle(hwnd),
       originalStyle,
       originalOwner,
       hostHwnd,
@@ -661,6 +667,7 @@ function ensureLiveWindow(): boolean {
     }
     const restored = applyOverlay(replacement, attached.hostHwnd);
     attached.hwnd = replacement;
+    attached.title = getWindowTitle(replacement);
     attached.originalStyle = restored.originalStyle;
     attached.originalOwner = restored.originalOwner;
     attached.missingSince = null;
@@ -750,6 +757,19 @@ export function detach(): void {
 /** Whether a window is currently docked, for renderer state reconciliation. */
 export function isAttached(): boolean {
   return attached !== null;
+}
+
+/** What is docked right now, for the renderer's automatic-capture loop. Runs
+ * the same liveness check as the anchor tick, so a client that exited (or
+ * whose window is still being recreated) is reported accurately. */
+export function status(): { attached: boolean; pid?: number; processName?: string; title?: string } {
+  if (!attached) return { attached: false };
+  // ensureLiveWindow() returns false during the short recreation grace period;
+  // the attachment still stands then, so only a cleared `attached` means gone.
+  ensureLiveWindow();
+  return attached
+    ? { attached: true, pid: attached.pid, processName: attached.processName, title: attached.title }
+    : { attached: false };
 }
 
 export function onHostFocusGained(): void {
